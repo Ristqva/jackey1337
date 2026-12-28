@@ -1,0 +1,242 @@
+:root {
+  --pink: #ff3d8a;
+  --cyan: #2ef2ff;
+  --gold: #ffe14a;
+  --lime: #b6ff3d;
+  --ink: #12081c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #090414;
+  color: white;
+  font-family: "Arial Black", "Trebuchet MS", system-ui, sans-serif;
+  user-select: none;
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.top-bar {
+  display: flex;
+  gap: 18px;
+  align-items: flex-end;
+  padding: 18px 22px;
+}
+
+.stat {
+  min-width: 180px;
+}
+
+.stat.kills,
+.combo-wrap {
+  min-width: 90px;
+}
+
+.label {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  color: var(--gold);
+  text-shadow: 0 0 12px #ffe14a88;
+}
+
+.bar {
+  height: 16px;
+  border-radius: 999px;
+  background: #ffffff22;
+  overflow: hidden;
+  border: 2px solid #ffffff55;
+  box-shadow: 0 0 18px #ff3d8a55;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, var(--pink), var(--gold));
+  transform-origin: left center;
+}
+
+.kills strong,
+.combo-wrap strong {
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 28px;
+  color: var(--cyan);
+  text-shadow: 0 0 16px #2ef2ffaa;
+}
+
+.combo-wrap strong.hot {
+  color: var(--gold);
+  transform: scale(1.12);
+  display: inline-block;
+}
+
+.boss-bar {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  transform: translateX(-50%);
+  width: min(520px, 70vw);
+  text-align: center;
+}
+
+.boss-bar span {
+  font-family: "Arial Black", Impact, sans-serif;
+  letter-spacing: 0.2em;
+  color: #ff5a3d;
+  text-shadow: 0 0 18px #ff5a3d;
+}
+
+.boss-bar .bar {
+  margin-top: 6px;
+  height: 18px;
+  box-shadow: 0 0 22px #ff5a3d88;
+}
+
+.boss-bar .bar i {
+  background: linear-gradient(90deg, #ff2d55, #ffb000);
+}
+
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 28%;
+  transform: translate(-50%, -50%) scale(1);
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: clamp(36px, 8vw, 84px);
+  color: var(--gold);
+  text-shadow:
+    0 0 18px #ff3d8a,
+    0 6px 0 #ff3d8a;
+  animation: pop 0.45s ease;
+}
+
+@keyframes pop {
+  from {
+    transform: translate(-50%, -50%) scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #00000066;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.floater {
+  position: absolute;
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 22px;
+  color: var(--gold);
+  text-shadow: 0 0 10px #000, 0 0 16px #ffe14a;
+  animation: float-up 0.7s ease-out forwards;
+  pointer-events: none;
+}
+
+.floater.crit {
+  color: #ff4fd8;
+  font-size: 30px;
+}
+
+@keyframes float-up {
+  to {
+    transform: translateY(-48px) scale(1.15);
+    opacity: 0;
+  }
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 20% 20%, #ff3d8a55, transparent 40%),
+    radial-gradient(circle at 80% 10%, #2ef2ff44, transparent 36%),
+    #090414cc;
+  backdrop-filter: blur(6px);
+}
+
+.overlay.hidden,
+.hidden {
+  display: none !important;
+}
+
+.card {
+  text-align: center;
+  padding: 28px 36px 32px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  letter-spacing: 0.28em;
+  color: var(--cyan);
+  font-size: 13px;
+}
+
+h1 {
+  margin: 0;
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: clamp(52px, 12vw, 108px);
+  line-height: 0.9;
+  color: var(--gold);
+  text-shadow:
+    0 0 24px #ff3d8a,
+    0 8px 0 #ff3d8a;
+}
+
+.tag {
+  margin: 16px 0 22px;
+  font-size: 18px;
+}
+
+button {
+  pointer-events: auto;
+  border: 0;
+  border-radius: 999px;
+  padding: 14px 34px;
+  font-family: "Arial Black", Impact, sans-serif;
+  font-size: 22px;
+  color: #12081c;
+  background: linear-gradient(90deg, var(--gold), var(--lime));
+  box-shadow: 0 0 28px #ffe14aaa;
+  cursor: pointer;
+}
+
+button:hover {
+  transform: scale(1.05);
+}
+
+.keys {
+  margin: 16px 0 0;
+  opacity: 0.8;
+}

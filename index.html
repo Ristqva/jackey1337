@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JACKPOT BRAWL</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <style>
+      html, body { margin: 0; background: #090414; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hud">
+      <div class="top-bar">
+        <div class="stat">
+          <span class="label">HP</span>
+          <div class="bar hp"><i id="hp-fill"></i></div>
+        </div>
+        <div class="stat kills">
+          <span class="label">KILLS</span>
+          <strong id="kills">0</strong>
+        </div>
+        <div class="stat combo-wrap">
+          <span class="label">COMBO</span>
+          <strong id="combo">x1</strong>
+        </div>
+      </div>
+      <div id="boss-bar" class="boss-bar hidden">
+        <span>BOSS</span>
+        <div class="bar"><i id="boss-fill"></i></div>
+      </div>
+      <div id="banner" class="banner hidden"></div>
+      <div id="floaters"></div>
+      <div id="hint">WASD — бег · мышь / Q E — камера · ЛКМ / ПРОБЕЛ — удар · SHIFT — рывок</div>
+    </div>
+    <div id="overlay" class="overlay">
+      <div class="card">
+        <p class="eyebrow">THIRD PERSON BRAWLER</p>
+        <h1>JACKPOT<br />BRAWL</h1>
+        <p class="tag">Бей мобов без остановки. Иногда вылезает босс.</p>
+        <button id="play" type="button">ИГРАТЬ</button>
+        <p class="keys">WASD · мышь / Q E · удар · рывок</p>
+      </div>
+    </div>
+    <div id="dead" class="overlay hidden">
+      <div class="card">
+        <p class="eyebrow">ВЫРУБИЛИ</p>
+        <h1>ЕЩЁ<br />РАЗ?</h1>
+        <p class="tag" id="dead-score">Убито: 0</p>
+        <button id="retry" type="button">СНОВА В БОЙ</button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

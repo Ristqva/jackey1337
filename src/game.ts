@@ -1,5 +1,8 @@
 import * as THREE from "three";
+import { buildCreature, buildHero } from "./actors";
 import { Sfx } from "./audio";
+import { actionFromEvent } from "./input";
+import { LOCATION } from "./locations";
 
 type MobKind = "slime" | "runner" | "brute";
 
@@ -30,22 +33,23 @@ export class JackpotBrawl {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+  private readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 220);
   private lastFrame = performance.now();
   private readonly sfx = new Sfx();
   private readonly keys = new Set<string>();
   private readonly player = new THREE.Group();
-  private readonly weapon = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 0.18, 1.5),
-    new THREE.MeshStandardMaterial({
-      color: 0xffe14a,
-      emissive: 0xff9a1a,
-      emissiveIntensity: 1.4,
-    }),
-  );
+  private weapon: THREE.Object3D = new THREE.Group();
+  private rightArm: THREE.Group = new THREE.Group();
+  private slash: THREE.Mesh | null = null;
   private readonly mobs: Mob[] = [];
   private readonly particles: Particle[] = [];
   private readonly camTarget = new THREE.Vector3();
+  private readonly hemi = new THREE.HemisphereLight(0xd7e4f0, 0x4a4034, 1.45);
+  private readonly sun = new THREE.DirectionalLight(0xffe2b8, 2.8);
+  private locationRoot: THREE.Group | null = null;
+  private readonly obstacles: Array<{ x: number; z: number; r: number }> = [];
+  private heroRig: THREE.Group | null = null;
+  private walkPhase = 0;
   private yaw = 0;
   private pitch = 0.28;
   private hp = 100;
@@ -73,10 +77,22 @@ export class JackpotBrawl {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.scene.background = new THREE.Color(0x140824);
-    this.scene.fog = new THREE.Fog(0x140824, 28, 70);
-    this.buildWorld();
+    this.renderer.toneMappingExposure = 1.32;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.sun.position.set(16, 26, 9);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.camera.near = 2;
+    this.sun.shadow.camera.far = 70;
+    this.sun.shadow.camera.left = -36;
+    this.sun.shadow.camera.right = 36;
+    this.sun.shadow.camera.top = 36;
+    this.sun.shadow.camera.bottom = -36;
+    this.scene.add(this.hemi, this.sun);
+    this.applyLocation();
     this.buildPlayer();
     this.bindUi();
     this.resize();
@@ -86,6 +102,7 @@ export class JackpotBrawl {
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (e) => this.onKey(e, true));
     window.addEventListener("keyup", (e) => this.onKey(e, false));
+    window.addEventListener("blur", () => this.keys.clear());
     window.addEventListener("mousemove", (e) => this.onMouse(e));
     this.canvas.addEventListener("mousedown", (e) => {
       if (e.button === 0 && this.playing && !this.dead) this.tryAttack();
@@ -108,13 +125,7 @@ export class JackpotBrawl {
     this.dead = false;
     document.querySelector("#overlay")?.classList.add("hidden");
     document.querySelector("#dead")?.classList.add("hidden");
-    this.canvas.addEventListener(
-      "click",
-      () => {
-        void this.canvas.requestPointerLock();
-      },
-      { once: true },
-    );
+    void this.canvas.requestPointerLock();
   }
 
   private resetRun(): void {
@@ -128,98 +139,70 @@ export class JackpotBrawl {
     this.bossAlive = false;
     this.player.position.set(0, 0, 0);
     this.playerVel.set(0, 0, 0);
+    this.applyLocation();
     for (const mob of this.mobs) this.scene.remove(mob.mesh);
     this.mobs.length = 0;
-    for (let i = 0; i < 7; i += 1) this.spawnMob(false, 4.5 + (i % 3));
+    for (let i = 0; i < 5; i += 1) this.spawnMob(false, 7 + (i % 3));
     this.syncHud();
     document.querySelector("#boss-bar")?.classList.add("hidden");
   }
 
-  private buildWorld(): void {
-    const hemi = new THREE.HemisphereLight(0xffc6ff, 0x1a0830, 1.15);
-    const sun = new THREE.DirectionalLight(0xfff1b0, 1.6);
-    sun.position.set(8, 18, 6);
-    sun.castShadow = true;
-    const pink = new THREE.PointLight(0xff3d8a, 40, 40);
-    pink.position.set(-10, 6, -8);
-    const cyan = new THREE.PointLight(0x2ef2ff, 36, 40);
-    cyan.position.set(12, 5, 10);
-    this.scene.add(hemi, sun, pink, cyan);
-
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(ARENA, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x2a1050,
-        emissive: 0x3a1470,
-        emissiveIntensity: 0.35,
-        roughness: 0.45,
-        metalness: 0.2,
-      }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
-
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(ARENA - 0.4, 0.28, 12, 80),
-      new THREE.MeshStandardMaterial({
-        color: 0xffe14a,
-        emissive: 0xff3d8a,
-        emissiveIntensity: 1.6,
-      }),
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.2;
-    this.scene.add(ring);
-
-    const grid = new THREE.GridHelper(ARENA * 2, 28, 0xff3d8a, 0x2ef2ff);
-    grid.position.y = 0.02;
-    const gridMat = grid.material as THREE.Material;
-    gridMat.transparent = true;
-    gridMat.opacity = 0.28;
-    this.scene.add(grid);
-
-    for (let i = 0; i < 10; i += 1) {
-      const a = (i / 10) * Math.PI * 2;
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.55, 0.7, 5.5, 8),
-        new THREE.MeshStandardMaterial({
-          color: i % 2 === 0 ? 0xff3d8a : 0x2ef2ff,
-          emissive: i % 2 === 0 ? 0xff3d8a : 0x2ef2ff,
-          emissiveIntensity: 0.7,
-        }),
-      );
-      pillar.position.set(Math.cos(a) * (ARENA - 2.2), 2.75, Math.sin(a) * (ARENA - 2.2));
-      pillar.castShadow = true;
-      this.scene.add(pillar);
+  private applyLocation(): void {
+    const loc = LOCATION;
+    if (this.locationRoot) {
+      this.scene.remove(this.locationRoot);
+      this.disposeGroup(this.locationRoot);
     }
+    this.scene.background = new THREE.Color(loc.sky);
+    this.scene.fog = new THREE.Fog(loc.fog, loc.fogNear, loc.fogFar);
+    this.hemi.color.setHex(loc.hemiSky);
+    this.hemi.groundColor.setHex(loc.hemiGround);
+    this.sun.color.setHex(loc.sun);
+    this.locationRoot = loc.build(ARENA);
+    this.scene.add(this.locationRoot);
+    this.obstacles.length = 0;
+    this.locationRoot.traverse((obj) => {
+      const block = obj.userData.block;
+      if (typeof block === "number") {
+        this.obstacles.push({ x: obj.position.x, z: obj.position.z, r: block });
+      }
+    });
+    const label = document.querySelector("#location-name");
+    if (label) label.textContent = loc.name;
+  }
+
+  private disposeGroup(group: THREE.Group): void {
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        const std = mat as THREE.MeshStandardMaterial;
+        std.map?.dispose();
+        mat.dispose();
+      }
+    });
   }
 
   private buildPlayer(): void {
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.42, 0.7, 6, 12),
-      new THREE.MeshStandardMaterial({
-        color: 0x2ef2ff,
-        emissive: 0x1490aa,
-        emissiveIntensity: 0.55,
+    const hero = buildHero();
+    this.weapon = hero.weapon;
+    this.rightArm = hero.rightArm;
+    this.heroRig = hero.group;
+    this.player.add(hero.group);
+    this.scene.add(this.player);
+    this.slash = new THREE.Mesh(
+      new THREE.TorusGeometry(1.15, 0.035, 6, 18, Math.PI * 0.9),
+      new THREE.MeshBasicMaterial({
+        color: 0xe8d2a0,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
       }),
     );
-    body.position.y = 0.95;
-    body.castShadow = true;
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 16, 16),
-      new THREE.MeshStandardMaterial({ color: 0xfff4c8, emissive: 0xffe14a, emissiveIntensity: 0.3 }),
-    );
-    head.position.y = 1.7;
-    const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38, 0.12, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0xff3d8a, emissive: 0xff3d8a, emissiveIntensity: 1.4 }),
-    );
-    visor.position.set(0, 1.72, 0.24);
-    this.weapon.position.set(0.55, 1.05, 0.35);
-    this.weapon.castShadow = true;
-    this.player.add(body, head, visor, this.weapon);
-    this.scene.add(this.player);
+    this.slash.rotation.x = Math.PI / 2;
+    this.slash.position.y = 1.2;
+    this.player.add(this.slash);
   }
 
   private spawnMob(forceBoss = false, distOverride?: number): void {
@@ -228,7 +211,7 @@ export class JackpotBrawl {
     const kind: Mob["kind"] = boss
       ? "boss"
       : (["slime", "runner", "brute"] as const)[Math.floor(Math.random() * 3)];
-    const mesh = this.makeMobMesh(kind);
+    const mesh = buildCreature(kind);
     const angle = Math.random() * Math.PI * 2;
     const dist = distOverride ?? 6 + Math.random() * 8;
     mesh.position.set(
@@ -269,64 +252,20 @@ export class JackpotBrawl {
     }
   }
 
-  private makeMobMesh(kind: Mob["kind"]): THREE.Group {
-    const g = new THREE.Group();
-    if (kind === "boss") {
-      const body = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(1.45, 0),
-        new THREE.MeshStandardMaterial({
-          color: 0xff2d55,
-          emissive: 0xff5a00,
-          emissiveIntensity: 0.9,
-          flatShading: true,
-        }),
-      );
-      body.position.y = 1.6;
-      body.castShadow = true;
-      const crown = new THREE.Mesh(
-        new THREE.ConeGeometry(0.7, 0.8, 5),
-        new THREE.MeshStandardMaterial({ color: 0xffe14a, emissive: 0xffe14a, emissiveIntensity: 1.2 }),
-      );
-      crown.position.y = 3.15;
-      g.add(body, crown);
-      return g;
-    }
-    const palette = {
-      slime: { color: 0xb6ff3d, emissive: 0x4cff00, scale: 0.85 },
-      runner: { color: 0xff3d8a, emissive: 0xff1490, scale: 0.62 },
-      brute: { color: 0xff9a1a, emissive: 0xff5a00, scale: 1.05 },
-    }[kind];
-    const body = new THREE.Mesh(
-      new THREE.SphereGeometry(palette.scale, 16, 16),
-      new THREE.MeshStandardMaterial({
-        color: palette.color,
-        emissive: palette.emissive,
-        emissiveIntensity: 0.7,
-      }),
-    );
-    body.position.y = palette.scale;
-    body.castShadow = true;
-    const eye = new THREE.Mesh(
-      new THREE.SphereGeometry(palette.scale * 0.18, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0x12081c }),
-    );
-    eye.position.set(palette.scale * 0.28, palette.scale * 1.15, palette.scale * 0.7);
-    g.add(body, eye);
-    return g;
-  }
-
   private onKey(e: KeyboardEvent, down: boolean): void {
-    const k = e.key.toLowerCase();
-    if (down) this.keys.add(k);
-    else this.keys.delete(k);
-    if (down && (k === " " || k === "spacebar") && this.playing && !this.dead) {
+    const action = actionFromEvent(e);
+    if (action) {
+      if (down) this.keys.add(action);
+      else this.keys.delete(action);
+    }
+    if (down && action === " " && this.playing && !this.dead) {
       e.preventDefault();
       this.tryAttack();
     }
-    if (down && k === "shift" && this.playing && !this.dead) this.tryDash();
+    if (down && action === "shift" && this.playing && !this.dead) this.tryDash();
     if (down && this.playing && !this.dead) {
-      if (k === "q" || k === "arrowleft") this.yaw += 0.18;
-      if (k === "e" || k === "arrowright") this.yaw -= 0.18;
+      if (action === "q") this.yaw += 0.18;
+      if (action === "e") this.yaw -= 0.18;
     }
   }
 
@@ -345,14 +284,14 @@ export class JackpotBrawl {
     this.dashTime = 0.16;
     this.invuln = Math.max(this.invuln, 0.18);
     this.sfx.dash();
-    this.burst(this.player.position, 0x2ef2ff, 10);
+    this.burst(this.player.position, 0xc4b49a, 10);
   }
 
   private tryAttack(): void {
     const now = performance.now();
     if (now - this.lastAttackAt < 160) return;
     this.lastAttackAt = now;
-    this.attackSwing = 0.16;
+    this.attackSwing = 0.28;
     this.sfx.swing();
     this.aimAssist();
     const origin = this.player.position.clone();
@@ -407,7 +346,7 @@ export class JackpotBrawl {
     mob.hp -= dmg;
     mob.hitFlash = 0.12;
     mob.mesh.position.addScaledVector(facing, mob.kind === "boss" ? 0.25 : 0.7);
-    this.burst(mob.mesh.position, crit ? 0xff4fd8 : 0xffe14a, crit ? 16 : 9);
+    this.burst(mob.mesh.position, crit ? 0xc45a3a : 0xd8c49a, 5);
     this.floatDamage(mob.mesh.position, dmg, crit);
     if (mob.hp <= 0) this.killMob(mob);
   }
@@ -417,7 +356,7 @@ export class JackpotBrawl {
     this.scene.remove(mob.mesh);
     this.kills += 1;
     this.sfx.kill();
-    this.burst(mob.mesh.position, 0xff3d8a, 22);
+    this.burst(mob.mesh.position, 0x8a3a2a, 8);
     this.shake = 0.28;
     if (mob.kind === "boss") {
       this.bossAlive = false;
@@ -484,6 +423,7 @@ export class JackpotBrawl {
     const speed = this.dashTime > 0 ? 22 : 9.5;
     this.playerVel.lerp(wish.multiplyScalar(speed), 1 - Math.exp(-dt * 14));
     this.player.position.addScaledVector(this.playerVel, dt);
+    this.resolveObstacles(this.player.position, 0.55);
     const r = Math.hypot(this.player.position.x, this.player.position.z);
     if (r > ARENA - 1.2) {
       this.player.position.x *= (ARENA - 1.2) / r;
@@ -491,12 +431,17 @@ export class JackpotBrawl {
     }
     if (wish.lengthSq() > 0.01) {
       this.player.rotation.y = Math.atan2(this.playerVel.x, this.playerVel.z);
+      this.walkPhase += dt * 10;
     } else {
       this.player.rotation.y = this.yaw;
+      this.walkPhase += dt * 2;
     }
+    if (this.heroRig) {
+      this.heroRig.position.y = Math.abs(Math.sin(this.walkPhase)) * (wish.lengthSq() > 0.01 ? 0.06 : 0.015);
+    }
+    this.player.visible = this.invuln <= 0 || Math.floor(this.invuln * 18) % 2 === 0;
 
-    this.weapon.rotation.x = this.attackSwing > 0 ? -1.4 : -0.2;
-    this.weapon.rotation.z = this.attackSwing > 0 ? 0.8 : 0.15;
+    this.poseSword();
 
     this.spawnTimer -= dt;
     const cap = this.bossAlive ? 6 : 11;
@@ -518,10 +463,10 @@ export class JackpotBrawl {
         mob.mesh.position.addScaledVector(toPlayer, mob.speed * dt);
         mob.mesh.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
       }
-      mob.mesh.position.y = Math.sin(performance.now() * 0.008 + mob.mesh.id) * 0.08;
-      const body = mob.mesh.children[0] as THREE.Mesh;
-      const mat = body.material as THREE.MeshStandardMaterial;
-      mat.emissiveIntensity = mob.hitFlash > 0 ? 2.4 : mob.kind === "boss" ? 0.9 : 0.7;
+      this.separateMob(mob);
+      this.resolveObstacles(mob.mesh.position, mob.radius * 0.7);
+      mob.mesh.position.y = Math.sin(performance.now() * 0.008 + mob.mesh.id) * 0.04;
+      this.flashMob(mob);
 
       if (dist < mob.radius + 0.7 && mob.attackCd <= 0) {
         this.hurtPlayer(mob.damage);
@@ -529,7 +474,7 @@ export class JackpotBrawl {
       }
       if (mob.kind === "boss" && mob.slamCd <= 0 && dist < 6) {
         mob.slamCd = 2.6;
-        this.burst(mob.mesh.position, 0xff5a00, 28);
+        this.burst(mob.mesh.position, 0xa84a28, 22);
         this.shake = 0.45;
         if (dist < 4.2) this.hurtPlayer(18);
         this.showBanner("SLAM!");
@@ -544,9 +489,73 @@ export class JackpotBrawl {
     this.syncHud();
   }
 
+  private resolveObstacles(pos: THREE.Vector3, radius: number): void {
+    for (const obstacle of this.obstacles) {
+      const dx = pos.x - obstacle.x;
+      const dz = pos.z - obstacle.z;
+      const dist = Math.hypot(dx, dz);
+      const min = obstacle.r + radius;
+      if (dist > 0.0001 && dist < min) {
+        const push = (min - dist) / dist;
+        pos.x += dx * push;
+        pos.z += dz * push;
+      }
+    }
+  }
+
+  private separateMob(mob: Mob): void {
+    for (const other of this.mobs) {
+      if (!other.alive || other === mob) continue;
+      const dx = mob.mesh.position.x - other.mesh.position.x;
+      const dz = mob.mesh.position.z - other.mesh.position.z;
+      const dist = Math.hypot(dx, dz);
+      const min = mob.radius + other.radius;
+      if (dist > 0.0001 && dist < min) {
+        const push = ((min - dist) / dist) * 0.5;
+        mob.mesh.position.x += dx * push;
+        mob.mesh.position.z += dz * push;
+      }
+    }
+  }
+
+  private poseSword(): void {
+    const swinging = this.attackSwing > 0;
+    const t = swinging ? 1 - this.attackSwing / 0.28 : 0;
+    if (swinging) {
+      const arc = t < 0.35 ? t / 0.35 : 1 - (t - 0.35) / 0.65;
+      this.rightArm.rotation.x = -0.85 - arc * 1.15;
+      this.rightArm.rotation.y = -0.2 + t * 1.8;
+      this.rightArm.rotation.z = -0.15 + t * 0.9;
+      this.weapon.rotation.x = -0.35 - arc * 0.4;
+    } else {
+      this.rightArm.rotation.x = -0.85;
+      this.rightArm.rotation.y = 0;
+      this.rightArm.rotation.z = -0.55;
+      this.weapon.rotation.x = -0.55;
+      this.weapon.rotation.z = 0.35;
+    }
+    if (this.slash) {
+      const mat = this.slash.material as THREE.MeshBasicMaterial;
+      mat.opacity = swinging ? 0.55 * (1 - t) : 0;
+      this.slash.rotation.z = -0.8 + t * 2.2;
+      this.slash.visible = swinging;
+    }
+  }
+
+  private flashMob(mob: Mob): void {
+    const flash = mob.hitFlash > 0 ? 0.55 : 0;
+    mob.mesh.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mat = obj.material as THREE.MeshStandardMaterial;
+      if (!mat.emissive) return;
+      mat.emissive.setHex(flash > 0 ? 0xaa3322 : 0x000000);
+      mat.emissiveIntensity = flash;
+    });
+  }
+
   private updateCamera(dt: number): void {
-    const dist = 6.4;
-    const height = 2.6 + this.pitch * 2.2;
+    const dist = 5.4;
+    const height = 2.35 + this.pitch * 1.7;
     const desired = new THREE.Vector3(
       this.player.position.x - Math.sin(this.yaw) * dist,
       this.player.position.y + height,
@@ -554,7 +563,7 @@ export class JackpotBrawl {
     );
     this.camera.position.lerp(desired, 1 - Math.exp(-dt * 8));
     this.camTarget.lerp(
-      this.player.position.clone().add(new THREE.Vector3(0, 1.3, 0)),
+      this.player.position.clone().add(new THREE.Vector3(0, 1.45, 0)),
       1 - Math.exp(-dt * 10),
     );
     this.camera.lookAt(this.camTarget);
@@ -582,7 +591,7 @@ export class JackpotBrawl {
   private burst(at: THREE.Vector3, color: number, count: number): void {
     for (let i = 0; i < count; i += 1) {
       const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.08 + Math.random() * 0.08, 6, 6),
+        new THREE.SphereGeometry(0.04 + Math.random() * 0.04, 6, 6),
         new THREE.MeshBasicMaterial({ color }),
       );
       mesh.position.copy(at).add(new THREE.Vector3(0, 1, 0));
